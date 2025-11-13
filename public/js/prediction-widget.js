@@ -57,7 +57,12 @@ const PredictionWidget = {
     let isDragging = false;
     let startX, startY, initialLeft, initialTop;
 
-    this.wrapper.addEventListener('mousedown', (e) => {
+    const onMouseDown = (e) => {
+      // Prevent dragging if clicking on buttons or controls
+      if (e.target.closest('button') || e.target.closest('input') || e.target.closest('select')) {
+        return;
+      }
+
       isDragging = true;
       this.wrapper.classList.add('dragging');
       const rect = this.wrapper.getBoundingClientRect();
@@ -66,10 +71,12 @@ const PredictionWidget = {
       initialLeft = rect.left;
       initialTop = rect.top;
       e.preventDefault();
-    });
+      e.stopPropagation();
+    };
 
-    document.addEventListener('mousemove', (e) => {
+    const onMouseMove = (e) => {
       if (!isDragging) return;
+      
       const deltaX = e.clientX - startX;
       const deltaY = e.clientY - startY;
       let newLeft = initialLeft + deltaX;
@@ -82,9 +89,60 @@ const PredictionWidget = {
       
       this.wrapper.style.left = newLeft + 'px';
       this.wrapper.style.top = newTop + 'px';
+      e.preventDefault();
+    };
+
+    const onMouseUp = () => {
+      if (isDragging) {
+        isDragging = false;
+        this.wrapper.classList.remove('dragging');
+        StorageService.set('widget_x', parseInt(this.wrapper.style.left));
+        StorageService.set('widget_y', parseInt(this.wrapper.style.top));
+      }
+    };
+
+    // Mouse events
+    this.wrapper.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+
+    // Touch events for mobile
+    this.wrapper.addEventListener('touchstart', (e) => {
+      if (e.target.closest('button') || e.target.closest('input') || e.target.closest('select')) {
+        return;
+      }
+
+      isDragging = true;
+      this.wrapper.classList.add('dragging');
+      const rect = this.wrapper.getBoundingClientRect();
+      const touch = e.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      initialLeft = rect.left;
+      initialTop = rect.top;
+      e.preventDefault();
     });
 
-    document.addEventListener('mouseup', () => {
+    document.addEventListener('touchmove', (e) => {
+      if (!isDragging) return;
+      
+      const touch = e.touches[0];
+      const deltaX = touch.clientX - startX;
+      const deltaY = touch.clientY - startY;
+      let newLeft = initialLeft + deltaX;
+      let newTop = initialTop + deltaY;
+      
+      const maxLeft = window.innerWidth - this.wrapper.offsetWidth;
+      const maxTop = window.innerHeight - this.wrapper.offsetHeight;
+      newLeft = Math.max(0, Math.min(newLeft, maxLeft));
+      newTop = Math.max(0, Math.min(newTop, maxTop));
+      
+      this.wrapper.style.left = newLeft + 'px';
+      this.wrapper.style.top = newTop + 'px';
+      e.preventDefault();
+    });
+
+    document.addEventListener('touchend', () => {
       if (isDragging) {
         isDragging = false;
         this.wrapper.classList.remove('dragging');
