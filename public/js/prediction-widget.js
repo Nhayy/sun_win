@@ -1,0 +1,138 @@
+const PredictionWidget = {
+  wrapper: null,
+  phienEl: null,
+  duDoanEl: null,
+  tiLeEl: null,
+  updateInterval: null,
+  lastPhien: null,
+  refreshInterval: 3,
+
+  init() {
+    this.createWidget();
+    this.setupDragging();
+    this.startUpdating();
+    console.log('PredictionWidget initialized');
+  },
+
+  createWidget() {
+    const widgetHTML = `
+      <div id="advanced-moving-widget-wrapper">
+        <img id="widget-speaker-gif" src="https://media3.giphy.com/media/v1.Y2lkPTc5MGI3NjExYzRjb2Z5a3lrdGUxOTczbjk4cXZncjJlZmdwNGlicHdzdzl6aHZobCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9cw/jY1r8EHyk4Ye9KUOUb/giphy.gif" alt="speaker">
+        <div id="widget-info-bubble">
+          <div style="text-align: center; margin-top: 8px; margin-bottom: 5px;">
+            <div class="cu-tools-title">Cu-Tools</div>
+          </div>
+          <div style="position: relative; margin-bottom: 8px; margin-top: 5px;">
+            <div style="font-size: 13px; opacity: 0.75;">
+              Phiên: <span id="data-phien" style="color: #FF69B4; font-weight: 600;">#0000</span>
+            </div>
+          </div>
+          <div id="prediction-row" style="margin-bottom: 5px; position: relative; padding: 3px 4px; border-radius: 6px;">
+            <div style="font-size: 10px; opacity: 0.6; margin-bottom: 1px;">Dự đoán</div>
+            <div style="font-size: 16px; font-weight: bold; letter-spacing: 0.5px;">
+              <span id="data-du-doan" class="blinking-text">...</span>
+            </div>
+          </div>
+          <div id="confidence-row">
+            <div style="font-size: 10px; opacity: 0.6; margin-bottom: 2px;">
+              Tỉ lệ: <span id="data-ti-le" style="font-weight: 600; color: #FFD700;">...</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById('overlay-container').insertAdjacentHTML('beforeend', widgetHTML);
+    this.wrapper = document.getElementById('advanced-moving-widget-wrapper');
+    this.phienEl = document.getElementById('data-phien');
+    this.duDoanEl = document.getElementById('data-du-doan');
+    this.tiLeEl = document.getElementById('data-ti-le');
+    
+    const savedX = StorageService.get('widget_x', 50);
+    const savedY = StorageService.get('widget_y', 50);
+    this.wrapper.style.left = savedX + 'px';
+    this.wrapper.style.top = savedY + 'px';
+  },
+
+  setupDragging() {
+    let isDragging = false;
+    let startX, startY, initialLeft, initialTop;
+
+    this.wrapper.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      this.wrapper.classList.add('dragging');
+      const rect = this.wrapper.getBoundingClientRect();
+      startX = e.clientX;
+      startY = e.clientY;
+      initialLeft = rect.left;
+      initialTop = rect.top;
+      e.preventDefault();
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const deltaX = e.clientX - startX;
+      const deltaY = e.clientY - startY;
+      let newLeft = initialLeft + deltaX;
+      let newTop = initialTop + deltaY;
+      
+      const maxLeft = window.innerWidth - this.wrapper.offsetWidth;
+      const maxTop = window.innerHeight - this.wrapper.offsetHeight;
+      newLeft = Math.max(0, Math.min(newLeft, maxLeft));
+      newTop = Math.max(0, Math.min(newTop, maxTop));
+      
+      this.wrapper.style.left = newLeft + 'px';
+      this.wrapper.style.top = newTop + 'px';
+    });
+
+    document.addEventListener('mouseup', () => {
+      if (isDragging) {
+        isDragging = false;
+        this.wrapper.classList.remove('dragging');
+        StorageService.set('widget_x', parseInt(this.wrapper.style.left));
+        StorageService.set('widget_y', parseInt(this.wrapper.style.top));
+      }
+    });
+  },
+
+  async updateData() {
+    const data = await APIClient.fetchPrediction();
+    if (!data) return;
+
+    const phien = data.phien || 'N/A';
+    let prediction = data.du_doan || 'N/A';
+    const confidence = data.ti_le || 0;
+
+    this.phienEl.textContent = '#' + phien;
+    
+    const reversed = ReverseLogic.shouldReverse(phien, confidence);
+    if (reversed) {
+      prediction = prediction === 'tai' ? 'xiu' : 'tai';
+    }
+
+    this.duDoanEl.textContent = prediction.toUpperCase();
+    this.duDoanEl.className = 'color-' + prediction;
+    this.tiLeEl.textContent = confidence + '%';
+
+    if (phien !== this.lastPhien) {
+      this.lastPhien = phien;
+      AudioManager.playNotification();
+      NotificationService.notify('Dự đoán mới #' + phien, prediction.toUpperCase() + ' - ' + confidence + '%');
+    }
+  },
+
+  startUpdating() {
+    this.updateData();
+    this.updateInterval = setInterval(() => {
+      this.updateData();
+    }, this.refreshInterval * 1000);
+  },
+
+  stopUpdating() {
+    if (this.updateInterval) {
+      clearInterval(this.updateInterval);
+      this.updateInterval = null;
+    }
+  }
+};
+
+window.PredictionWidget = PredictionWidget;
