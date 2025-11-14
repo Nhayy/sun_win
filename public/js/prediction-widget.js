@@ -8,8 +8,12 @@ const PredictionWidget = {
   betAmountDisplay: null,
   lastUpdateTime: null,
   updateTimestamp: null,
+  predictionRow: null,
+  confidenceRow: null,
   updateInterval: null,
   lastPhien: null,
+  pendingPrediction: null,
+  isUpdating: false,
   refreshInterval: 3,
 
   init() {
@@ -71,11 +75,21 @@ const PredictionWidget = {
     this.betAmountDisplay = document.getElementById('bet-amount-display');
     this.lastUpdateTime = document.getElementById('last-update-time');
     this.updateTimestamp = document.getElementById('update-timestamp');
+    this.predictionRow = document.getElementById('prediction-row');
+    this.confidenceRow = document.getElementById('confidence-row');
     
     const savedX = StorageService.get('widget_x', 50);
     const savedY = StorageService.get('widget_y', 50);
     this.wrapper.style.left = savedX + 'px';
     this.wrapper.style.top = savedY + 'px';
+    
+    // Add spin animation style
+    if (!document.getElementById('spin-animation-style')) {
+      const styleEl = document.createElement('style');
+      styleEl.id = 'spin-animation-style';
+      styleEl.textContent = '@keyframes spin { to { transform: rotate(360deg); } }';
+      document.head.appendChild(styleEl);
+    }
   },
 
   setupDragging() {
@@ -178,20 +192,112 @@ const PredictionWidget = {
   },
 
   async updateData() {
-    const data = await APIClient.fetchPrediction();
-    if (!data) return;
+    if (this.isUpdating) {
+      console.log('Update already in progress, skipping...');
+      return;
+    }
 
+    this.isUpdating = true;
+    try {
+      const data = await APIClient.fetchPrediction();
+      if (!data) return;
+
+      const currentPhien = data.phien || 'N/A';
+
+      // Check if phien has changed - NEW SESSION
+      if (this.lastPhien !== null && this.lastPhien !== currentPhien) {
+        console.log(`New session #${currentPhien} detected. Starting analysis...`);
+        
+        // Store pending prediction
+        this.pendingPrediction = data;
+
+        // Wait 10 seconds before showing "Đang phân tích..."
+        setTimeout(() => {
+          if (this.pendingPrediction && this.pendingPrediction.phien === currentPhien) {
+            this.showAnalyzingState(currentPhien);
+
+            // Random delay between 15-18 seconds
+            const delaySeconds = Math.floor(Math.random() * 4) + 15;
+            console.log(`Analyzing... Waiting ${delaySeconds}s before revealing...`);
+
+            setTimeout(() => {
+              if (this.pendingPrediction && this.pendingPrediction.phien === currentPhien) {
+                this.hideAnalyzingState();
+                this.applyPrediction(this.pendingPrediction, true);
+                this.lastPhien = currentPhien;
+                this.pendingPrediction = null;
+              }
+            }, delaySeconds * 1000);
+          }
+        }, 10000);
+
+      } else if (this.pendingPrediction && this.pendingPrediction.phien === currentPhien) {
+        // Still processing this session
+        console.log('Still processing session #' + currentPhien + ', ignoring...');
+        return;
+      } else {
+        // Same session or first load
+        if (this.lastPhien === null) {
+          this.lastPhien = currentPhien;
+        }
+        this.applyPrediction(data);
+      }
+    } catch (error) {
+      console.error('Error in updateData:', error);
+    } finally {
+      this.isUpdating = false;
+    }
+  },
+
+  showAnalyzingState(phien) {
+    this.phienEl.textContent = '#' + phien;
+    
+    // Clear old content
+    this.duDoanEl.textContent = '';
+    this.tiLeEl.textContent = '';
+    this.duDoanEl.classList.remove('color-tai', 'color-xiu', 'blinking-text');
+
+    // Hide prediction and confidence rows
+    if (this.predictionRow) this.predictionRow.style.display = 'none';
+    if (this.confidenceRow) this.confidenceRow.style.display = 'none';
+    if (this.confidenceBar) this.confidenceBar.style.display = 'none';
+
+    // Show analyzing indicator
+    let analyzingEl = document.getElementById('analyzing-indicator');
+    if (!analyzingEl) {
+      analyzingEl = document.createElement('div');
+      analyzingEl.id = 'analyzing-indicator';
+      analyzingEl.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle; margin-right:4px; animation: spin 1s linear infinite;"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>Đang phân tích...';
+      analyzingEl.style.color = '#FF9800';
+      analyzingEl.style.fontWeight = '600';
+      analyzingEl.style.fontSize = '11px';
+      analyzingEl.style.padding = '5px 0';
+      analyzingEl.style.textAlign = 'center';
+      this.phienEl.parentElement.insertAdjacentElement('afterend', analyzingEl);
+    } else {
+      analyzingEl.style.display = 'block';
+    }
+  },
+
+  hideAnalyzingState() {
+    const analyzingEl = document.getElementById('analyzing-indicator');
+    if (analyzingEl) analyzingEl.style.display = 'none';
+    
+    if (this.predictionRow) this.predictionRow.style.display = '';
+    if (this.confidenceRow) this.confidenceRow.style.display = '';
+  },
+
+  applyPrediction(data, isNewSession = false) {
     const phien = data.phien || 'N/A';
     let prediction = data.du_doan || 'N/A';
     
-    // Parse confidence from "56%" format or direct number
+    // Parse confidence
     let confidence = 0;
     if (data.ti_le_thang) {
       confidence = parseFloat(data.ti_le_thang.toString().replace('%', ''));
     } else if (data.ti_le) {
       confidence = typeof data.ti_le === 'string' ? parseFloat(data.ti_le.replace('%', '')) : data.ti_le;
     }
-    // Clamp confidence to valid range [0, 100]
     confidence = Math.max(0, Math.min(100, confidence || 0));
 
     this.phienEl.textContent = '#' + phien;
@@ -205,7 +311,7 @@ const PredictionWidget = {
       prediction = prediction === 'tai' ? 'xiu' : 'tai';
     }
 
-    // Display prediction result status
+    // Display prediction
     const status = data.kq_du_doan || '';
     if (status === 'dang_doi') {
       this.duDoanEl.textContent = (prediction === 'tai' ? 'TÀI' : 'XỈU');
@@ -226,11 +332,10 @@ const PredictionWidget = {
     }
     
     this.tiLeEl.textContent = confidence + '%';
-
     this.updateProfessionalFeatures(confidence);
 
-    if (phien !== this.lastPhien) {
-      this.lastPhien = phien;
+    // Play notification for new sessions
+    if (isNewSession) {
       AudioManager.playNotification();
       NotificationService.notify('Dự đoán mới #' + phien, prediction.toUpperCase() + ' - ' + confidence + '%');
     }
