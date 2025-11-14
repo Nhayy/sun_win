@@ -3,6 +3,11 @@ const PredictionWidget = {
   phienEl: null,
   duDoanEl: null,
   tiLeEl: null,
+  confidenceBar: null,
+  confidenceFill: null,
+  betAmountDisplay: null,
+  lastUpdateTime: null,
+  updateTimestamp: null,
   updateInterval: null,
   lastPhien: null,
   refreshInterval: 3,
@@ -37,6 +42,21 @@ const PredictionWidget = {
             <div style="font-size: 10px; opacity: 0.6; margin-bottom: 2px;">
               Tỉ lệ: <span id="data-ti-le" style="font-weight: 600; color: #FFD700;">...</span>
             </div>
+            <div id="confidence-bar" style="display: none; margin: 3px auto 0; max-width: 140px;">
+              <div style="background: rgba(0,0,0,0.3); height: 5px; border-radius: 3px; overflow: hidden;">
+                <div id="confidence-fill" style="background: linear-gradient(90deg, #4CAF50, #8BC34A); height: 100%; width: 0%; transition: width 0.5s ease;"></div>
+              </div>
+            </div>
+          </div>
+          <div id="bet-amount-display" style="display:none; margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.1); font-size: 10px;">
+            Đặt: <span class="bet-percentage">...</span>
+          </div>
+          <div id="last-update-time" style="font-size: 9px; opacity: 0.4; margin-top: 5px; display: none;">
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right: 2px;">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M12 6v6l4 2"/>
+            </svg>
+            <span id="update-timestamp">--:--</span>
           </div>
         </div>
       </div>
@@ -46,6 +66,11 @@ const PredictionWidget = {
     this.phienEl = document.getElementById('data-phien');
     this.duDoanEl = document.getElementById('data-du-doan');
     this.tiLeEl = document.getElementById('data-ti-le');
+    this.confidenceBar = document.getElementById('confidence-bar');
+    this.confidenceFill = document.getElementById('confidence-fill');
+    this.betAmountDisplay = document.getElementById('bet-amount-display');
+    this.lastUpdateTime = document.getElementById('last-update-time');
+    this.updateTimestamp = document.getElementById('update-timestamp');
     
     const savedX = StorageService.get('widget_x', 50);
     const savedY = StorageService.get('widget_y', 50);
@@ -171,11 +196,45 @@ const PredictionWidget = {
     this.duDoanEl.className = 'color-' + prediction;
     this.tiLeEl.textContent = confidence + '%';
 
+    this.updateProfessionalFeatures(confidence);
+
     if (phien !== this.lastPhien) {
       this.lastPhien = phien;
       AudioManager.playNotification();
       NotificationService.notify('Dự đoán mới #' + phien, prediction.toUpperCase() + ' - ' + confidence + '%');
     }
+  },
+
+  updateProfessionalFeatures(confidence) {
+    if (this.updateTimestamp && this.lastUpdateTime) {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      this.updateTimestamp.textContent = timeStr;
+      this.lastUpdateTime.style.display = 'block';
+    }
+
+    if (this.confidenceBar && this.confidenceFill) {
+      this.confidenceBar.style.display = 'block';
+      setTimeout(() => {
+        this.confidenceFill.style.width = confidence + '%';
+      }, 100);
+    }
+
+    if (MoneyManager && MoneyManager.enabled && MoneyManager.capital > 0) {
+      const betAmount = MoneyManager.calculateBet(confidence);
+      const betPercent = ((betAmount / MoneyManager.capital) * 100).toFixed(1);
+      const betPercentageSpan = this.betAmountDisplay.querySelector('.bet-percentage');
+      if (betPercentageSpan) {
+        betPercentageSpan.textContent = `${this.formatMoney(betAmount)}đ (${betPercent}%)`;
+        this.betAmountDisplay.style.display = 'block';
+      }
+    } else {
+      this.betAmountDisplay.style.display = 'none';
+    }
+  },
+
+  formatMoney(amount) {
+    return amount.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   },
 
   startUpdating() {
