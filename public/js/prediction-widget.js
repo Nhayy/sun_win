@@ -183,17 +183,48 @@ const PredictionWidget = {
 
     const phien = data.phien || 'N/A';
     let prediction = data.du_doan || 'N/A';
-    const confidence = data.ti_le || 0;
+    
+    // Parse confidence from "56%" format or direct number
+    let confidence = 0;
+    if (data.ti_le_thang) {
+      confidence = parseFloat(data.ti_le_thang.toString().replace('%', ''));
+    } else if (data.ti_le) {
+      confidence = typeof data.ti_le === 'string' ? parseFloat(data.ti_le.replace('%', '')) : data.ti_le;
+    }
+    // Clamp confidence to valid range [0, 100]
+    confidence = Math.max(0, Math.min(100, confidence || 0));
 
     this.phienEl.textContent = '#' + phien;
+    
+    // Normalize prediction format
+    if (prediction === 'Tài') prediction = 'tai';
+    if (prediction === 'Xỉu') prediction = 'xiu';
     
     const reversed = ReverseLogic.shouldReverse(phien, confidence);
     if (reversed) {
       prediction = prediction === 'tai' ? 'xiu' : 'tai';
     }
 
-    this.duDoanEl.textContent = prediction.toUpperCase();
-    this.duDoanEl.className = 'color-' + prediction;
+    // Display prediction result status
+    const status = data.kq_du_doan || '';
+    if (status === 'dang_doi') {
+      this.duDoanEl.textContent = (prediction === 'tai' ? 'TÀI' : 'XỈU');
+      this.duDoanEl.classList.remove('color-tai', 'color-xiu');
+      this.duDoanEl.classList.add('color-' + prediction, 'blinking-text');
+    } else if (status === 'dung') {
+      this.duDoanEl.textContent = (prediction === 'tai' ? 'TÀI' : 'XỈU') + ' ✓';
+      this.duDoanEl.classList.remove('color-tai', 'color-xiu', 'blinking-text');
+      this.duDoanEl.classList.add('color-' + prediction);
+    } else if (status === 'sai') {
+      this.duDoanEl.textContent = (prediction === 'tai' ? 'TÀI' : 'XỈU') + ' ✗';
+      this.duDoanEl.classList.remove('color-tai', 'color-xiu', 'blinking-text');
+      this.duDoanEl.classList.add('color-' + prediction);
+    } else {
+      this.duDoanEl.textContent = (prediction === 'tai' ? 'TÀI' : 'XỈU');
+      this.duDoanEl.classList.remove('color-tai', 'color-xiu', 'blinking-text');
+      this.duDoanEl.classList.add('color-' + prediction);
+    }
+    
     this.tiLeEl.textContent = confidence + '%';
 
     this.updateProfessionalFeatures(confidence);

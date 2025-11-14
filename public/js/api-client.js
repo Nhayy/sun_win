@@ -5,6 +5,10 @@ const APIClient = {
   async fetchPrediction() {
     try {
       const response = await fetch('/api/sunwin/prediction');
+      if (!response.ok) {
+        console.error('API returned error status:', response.status, response.statusText);
+        return null;
+      }
       return await response.json();
     } catch (error) {
       console.error('Error fetching prediction:', error);
@@ -15,6 +19,10 @@ const APIClient = {
   async fetchPredictionHistory() {
     try {
       const response = await fetch('/api/sunwin/prediction-history');
+      if (!response.ok) {
+        console.error('API returned error status:', response.status, response.statusText);
+        return [];
+      }
       return await response.json();
     } catch (error) {
       console.error('Error fetching prediction history:', error);
