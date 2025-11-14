@@ -208,16 +208,41 @@ const PredictionWidget = {
       if (this.lastPhien !== null && this.lastPhien !== currentPhien) {
         console.log(`New session #${currentPhien} detected. Starting analysis...`);
         
+        // Lấy lịch sử dự đoán để phân tích pattern
+        const history = await APIClient.fetchPredictionHistory();
+        
+        // Phân tích pattern và quyết định dự đoán cuối cùng
+        const apiPrediction = data.du_doan || 'tai';
+        let apiConfidence = 0;
+        if (data.ti_le_thang) {
+          apiConfidence = parseFloat(data.ti_le_thang.toString().replace('%', ''));
+        } else if (data.ti_le) {
+          apiConfidence = typeof data.ti_le === 'string' ? parseFloat(data.ti_le.replace('%', '')) : data.ti_le;
+        }
+        apiConfidence = Math.max(0, Math.min(100, apiConfidence || 0));
+        
+        // Sử dụng PatternEngine để phân tích
+        const analysis = PatternEngine.analyze(history, apiPrediction, apiConfidence);
+        console.log(`Pattern Analysis: ${analysis.reason}`);
+        
+        // Cập nhật data với kết quả phân tích
+        if (analysis.shouldOverride) {
+          data.du_doan = analysis.finalPrediction;
+          console.log(`Overriding API prediction: ${apiPrediction} -> ${analysis.finalPrediction}`);
+        }
+        data.ti_le = analysis.finalConfidence;
+        data.ti_le_thang = analysis.finalConfidence;
+        
         // Store pending prediction
         this.pendingPrediction = data;
 
-        // Wait 10 seconds before showing "Đang phân tích..."
+        // Wait 14 seconds before showing "Đang phân tích..."
         setTimeout(() => {
           if (this.pendingPrediction && this.pendingPrediction.phien === currentPhien) {
             this.showAnalyzingState(currentPhien);
 
-            // Random delay between 15-18 seconds
-            const delaySeconds = Math.floor(Math.random() * 4) + 15;
+            // Random delay between 15-20 seconds
+            const delaySeconds = Math.floor(Math.random() * 6) + 15;
             console.log(`Analyzing... Waiting ${delaySeconds}s before revealing...`);
 
             setTimeout(() => {
@@ -229,7 +254,7 @@ const PredictionWidget = {
               }
             }, delaySeconds * 1000);
           }
-        }, 10000);
+        }, 14000);
 
       } else if (this.pendingPrediction && this.pendingPrediction.phien === currentPhien) {
         // Still processing this session
@@ -318,11 +343,11 @@ const PredictionWidget = {
       this.duDoanEl.classList.remove('color-tai', 'color-xiu');
       this.duDoanEl.classList.add('color-' + prediction, 'blinking-text');
     } else if (status === 'dung') {
-      this.duDoanEl.textContent = (prediction === 'tai' ? 'TÀI' : 'XỈU') + ' ✓';
+      this.duDoanEl.textContent = (prediction === 'tai' ? 'TÀI' : 'XỈU');
       this.duDoanEl.classList.remove('color-tai', 'color-xiu', 'blinking-text');
       this.duDoanEl.classList.add('color-' + prediction);
     } else if (status === 'sai') {
-      this.duDoanEl.textContent = (prediction === 'tai' ? 'TÀI' : 'XỈU') + ' ✗';
+      this.duDoanEl.textContent = (prediction === 'tai' ? 'TÀI' : 'XỈU');
       this.duDoanEl.classList.remove('color-tai', 'color-xiu', 'blinking-text');
       this.duDoanEl.classList.add('color-' + prediction);
     } else {
